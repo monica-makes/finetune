@@ -2726,15 +2726,27 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
   const validNums = (g) => ["count", "width", "offset", "gutter"].every((k) => isNum(g[k]) && g[k] >= 0)
     && g.count >= 1 && GUIDE_ALIGN.some(([a]) => a === g.align);
   const bandAt = (g) => (g.breakpoints || []).find((b) => window.innerWidth <= b.max) || g;
+  // A page grid's own column widths (px, left to right, as the code draws them) when they aren't equal: a 1fr 2fr auto
+  // row (her ask, 2026-12-02: the guide is the page's layout). They hold while the guide keeps that grid's count (and,
+  // packed to a side, its width): a Count or Width she types makes the columns equal again. Stretched, they share the
+  // room between the margins in the same proportions.
+  const tracksOf = (g) => {
+    const t = g.tracks;
+    if (!Array.isArray(t) || t.length !== g.count) return null;
+    if (g.align !== "stretch" && Math.round(t.reduce((a, b) => a + b, 0) / t.length) !== g.width) return null;
+    return t;
+  };
   function validGuide(g) {
     return !!g && g.type === "columns" && typeof g.visible === "boolean"
       && !!g.color && /^[0-9A-F]{6}$/.test(g.color.hex) && isNum(g.color.opacity) && validNums(g)
+      && (g.tracks === undefined || (Array.isArray(g.tracks) && g.tracks.every((t) => isNum(t) && t >= 0)))
       && (g.breakpoints === undefined || (Array.isArray(g.breakpoints)
         && g.breakpoints.every((b, i, all) => !!b && isNum(b.max) && b.max >= 1 && validNums(b) && (!i || b.max > all[i - 1].max))));
   }
   const copyGuides = (list) => list.map((g) => {
     const c = Object.assign({}, g, { color: Object.assign({}, g.color) });
     if (g.breakpoints) c.breakpoints = g.breakpoints.map((b) => Object.assign({}, b));
+    if (g.tracks) c.tracks = g.tracks.slice();
     return c;
   });
   // A style's name, from its numbers: "12 col · 20 gutter · 50 margin", and how many breakpoints it has, so two styles
@@ -3065,20 +3077,20 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
   // shows. A layout on its numbers that she showed or recolored is kept marked fromPage, and its numbers follow the
   // code's grid on the next load.
   let pageDefault = null;
-  const GUIDE_NUMS = ["type", "align", "count", "width", "offset", "gutter"];
-  const sameNums = (a, b) => !!a && !!b && GUIDE_NUMS.every((k) => a[k] === b[k])
+  const GUIDE_NUMS = ["type", "align", "count", "width", "offset", "gutter", "tracks"];
+  const sameNums = (a, b) => !!a && !!b && GUIDE_NUMS.every((k) => (k === "tracks" ? String(a[k] || "") === String(b[k] || "") : a[k] === b[k]))
     && JSON.stringify(a.breakpoints || []) === JSON.stringify(b.breakpoints || []);
   const untouchedGrid = (g) => sameNums(g, pageDefault) && !g.visible
     && ["hex", "opacity", "visible"].every((k) => g.color[k] === pageDefault.color[k]);
-  // With an active grid set, that's the page's default instead: a layout as she set it (its numbers, colour and eye)
-  // isn't an edit either, so Save leaves it out and a change to the active grid later still reaches this page. Read
+  // With an active grid set, that's the page's default instead: a layout as she set it (its colour and eye, on the
+  // page's own grid's numbers where the page has one, else on its own numbers) isn't an edit either, so Save leaves it out and a change to the active grid later still reaches this page. Read
   // once, as the page opened (takePageGrid) or as she set it here: one set in another tab meanwhile doesn't make
   // this page's layout an edit.
   let openGrid = null;
   const onDefault = (g) => {
     const a = openGrid;
     if (!a) return untouchedGrid(g);
-    return (a.fromPage && pageDefault ? sameNums(g, pageDefault) : sameNums(g, a)) && g.visible === a.visible
+    return (pageDefault ? sameNums(g, pageDefault) : sameNums(g, a)) && g.visible === a.visible
       && ["hex", "opacity", "visible"].every((k) => g.color[k] === a.color[k]);
   };
   const guideEdited = () => edits.guides.some((g) => !onDefault(g));
@@ -3090,7 +3102,7 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
     if (p) {
       const a = openGrid;
       const def = newGuide().color;
-      const untouched = a ? (a.fromPage || sameNums(p, a)) && p.visible === a.visible && ["hex", "opacity", "visible"].every((k) => p.color[k] === a.color[k])
+      const untouched = a ? p.visible === a.visible && ["hex", "opacity", "visible"].every((k) => p.color[k] === a.color[k])
         : !p.visible && ["hex", "opacity", "visible"].every((k) => p.color[k] === def[k]);
       return Object.assign({}, edits, { guides: untouched ? [] : [Object.assign({}, p, { fromPage: true })] });
     }
@@ -8401,8 +8413,11 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
       if (cs.display === "grid" || cs.display === "inline-grid") {
         const tracks = cs.gridTemplateColumns.split(/\s+/).map(parseFloat).filter(isNum);
         const avg = tracks.reduce((a, b) => a + b, 0) / tracks.length;
-        if (tracks.length >= 2 && avg > 0 && tracks.every((t) => Math.abs(t - avg) <= 1)) {
-          grids.push({ e, left, right, n: tracks.length, gap: Math.round(px(cs, "columnGap")) });
+        // Uneven tracks count too (a 1fr 2fr auto row, her ask 2026-12-02), kept as their widths
+        if (tracks.length >= 2 && avg > 0) {
+          const even = tracks.every((t) => Math.abs(t - avg) <= 1);
+          grids.push({ e, left, right, n: tracks.length, gap: Math.round(px(cs, "columnGap")),
+            tracks: even ? null : tracks.map((t) => Math.round(t * 10) / 10) });
         }
       }
       if (Math.abs(r.left - (W - r.right)) > 1 || right - left < 1) continue;
@@ -8441,20 +8456,27 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
     if (!col) return null;
     const tally = new Map();
     fits.forEach((g) => {
-      const k = g.n + "," + g.gap;
+      const k = g.n + "," + g.gap + "," + (g.tracks ? g.tracks.map(Math.round).join(" ") : "");
       tally.set(k, (tally.get(k) || []).concat(g));
     });
-    const [n, gap] = Array.from(tally.keys()).sort((a, b) => tally.get(b).length - tally.get(a).length
-      || parseInt(b) - parseInt(a))[0].split(",").map(Number);
+    // The most common; a tie goes to equal columns, then to more of them
+    const key = Array.from(tally.keys()).sort((a, b) => tally.get(b).length - tally.get(a).length
+      || !!tally.get(a)[0].tracks - !!tally.get(b)[0].tracks || parseInt(b) - parseInt(a))[0];
+    const [n, gap] = key.split(",").map(Number);
+    const tracks = tally.get(key)[0].tracks;
     const left = col.left;
     const right = col.right;
     const g = Object.assign(newGuide(), { count: n, gutter: gap });
     if (Math.abs(left - (W - right)) <= 1) Object.assign(g, { align: "stretch", offset: Math.round(left) });
     else Object.assign(g, { align: "left", offset: Math.round(left), width: Math.round((right - left - (n - 1) * gap) / n) });
+    if (tracks) {
+      g.tracks = tracks;
+      if (g.align !== "stretch") g.width = Math.round(tracks.reduce((a, b) => a + b, 0) / n);
+    }
     // Named as the code has it, so Copy's columns comment and the bake find it: each of those grids inside the
     // content column (a grid that is the column itself by its own name), as one selector list.
     const names = [];
-    tally.get(n + "," + gap).forEach((gr) => {
+    tally.get(key).forEach((gr) => {
       const box = col.boxes.find((b) => b !== gr.e && b.contains(gr.e));
       const name = (box ? gridName(box) + " " : "") + gridName(gr.e);
       if (!names.includes(name)) names.push(name);
@@ -8474,14 +8496,20 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
     const n = g.count;
     const stretch = g.align === "stretch";
     const w = stretch ? (span - 2 * g.offset - (n - 1) * g.gutter) / n : g.width;
-    const total = n * w + (n - 1) * g.gutter;
+    // Each column's width: equal, or the page grid's own (tracksOf), stretched ones scaled to the room between the margins
+    const t = tracksOf(g);
+    const sum = t ? t.reduce((a, b) => a + b, 0) : 0;
+    const widths = Array.from({ length: n }, (_, i) => (!t ? w : !stretch ? t[i] : sum ? (t[i] * n * w) / sum : w));
+    const total = widths.reduce((a, b) => a + b, 0) + (n - 1) * g.gutter;
     const start = stretch ? g.offset : g.align === "center" ? (span - total) / 2
       : g.align === "right" ? span - g.offset - total : g.offset;
     const starts = [];
     const ends = [];
+    let x = start;
     for (let i = 0; i < n; i++) {
-      starts.push(start + i * (w + g.gutter));
-      ends.push(start + i * (w + g.gutter) + w);
+      starts.push(x);
+      ends.push(x + widths[i]);
+      x += widths[i] + g.gutter;
     }
     return { starts, ends };
   }
@@ -10543,11 +10571,13 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
     d.style.gap = g.gutter + "px";
     const pad = (a, b) => "0 " + b + "px 0 " + a + "px";
     d.style.padding = g.align === "stretch" ? pad(g.offset, g.offset) : pad(start ? g.offset : 0, end ? g.offset : 0);
+    const t = tracksOf(g);
     for (let i = 0; i < g.count; i++) {
       const band = el("div");
       band.style.background = c;
-      band.style.flex = g.align === "stretch" ? "1" : "none";
-      if (g.align !== "stretch") band.style.width = g.width + "px";
+      // Stretched columns share the room, equally or in the page grid's proportions; packed ones are their widths
+      band.style.flex = g.align === "stretch" ? (t ? t[i] + " 1 0px" : "1") : "none";
+      if (g.align !== "stretch") band.style.width = (t ? t[i] : g.width) + "px";
       d.appendChild(band);
     }
     return d;
@@ -11645,23 +11675,23 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
       if (pageDefault) pageDefault.visible = false;
       anchor = pageDefault;
       parked = null;
-      // With no layout saved for the page, it opens on the active grid she set (this page's, else every page's). One
-      // that follows the page's own grid, on a page or at a width with none, is set aside as a guide on the page's
-      // grid is (followPage brings it back at a width with one), not shown on another page's numbers.
+      // With no layout saved for the page, the page's own grid comes first (her rule, 2026-12-02: "use the site's
+      // default layout first and foremost, if not one, then default grid"), wearing the active grid's eye and colour
+      // when she set one. A page with no grid of its own opens on the active grid (this page's, else every page's).
+      // One that follows the page's own grid is set aside there, as a guide on the page's grid is at a width with
+      // none (followPage brings it back at a width with one), not shown on another page's numbers.
       openGrid = activeGrid();
       let parkActive = false;
-      if (!guides.length && openGrid) {
-        if (openGrid.fromPage && !pageDefault) {
+      if (!guides.length && pageDefault) guides.push(pageLayout());
+      else if (!guides.length && openGrid) {
+        if (openGrid.fromPage) {
           parked = copyGuides([openGrid])[0];
           delete parked.fromPage;
           parkActive = true;
         } else guides.push(copyGuides([openGrid])[0]);
       }
       tookPage = !!pageDefault || guides.length > 0 || parkActive;
-      if (!guides.length) {
-        if (pageDefault) guides.push(copyGuides([pageDefault])[0]);
-        return;
-      }
+      if (!guides.length) return;
       guides.forEach((g, i) => {
         if (!g.fromPage) return;
         const next = copyGuides([g])[0];
@@ -11669,6 +11699,12 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
         if (pageDefault) GUIDE_NUMS.forEach((k) => { next[k] = pageDefault[k]; });
         guides[i] = next;
       });
+    }
+    // The page's own grid as a layout: hidden, or as the active grid shows (its eye and colour) when she set one.
+    function pageLayout() {
+      const g = copyGuides([pageDefault])[0];
+      if (openGrid) Object.assign(g, { visible: openGrid.visible, color: Object.assign({}, openGrid.color) });
+      return g;
     }
     const overlay = el("div", "ft-guides");
     const guideSec = el("div", "ft-section");
@@ -12150,8 +12186,8 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
       anchor = pageDefault;
       tookPage = true;
       parked = null;
-      if (!guides.length) guides.push(copyGuides([pageDefault])[0]);
-      else if (sameNums(guides[0], was) && !sameNums(guides[0], pageDefault)) {
+      if (!guides.length) guides.push(pageLayout());
+      else if (sameNums(guides[0], was || openGrid) && !sameNums(guides[0], pageDefault)) {
         const next = copyGuides([guides[0]])[0];
         GUIDE_NUMS.forEach((k) => { next[k] = pageDefault[k]; });
         guides[0] = next;
@@ -12190,7 +12226,7 @@ html.ft-bare :is(.ft-inspector, .ft-toolbar, .ft-ui, .ft-resources, .ft-resource
           change = true;
         }
       } else if (!guides.length && !tookPage && now) {
-        guides.push(copyGuides([now])[0]);
+        guides.push(pageLayout());
         tookPage = true;
         change = true;
       }

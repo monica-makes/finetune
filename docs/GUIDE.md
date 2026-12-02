@@ -282,6 +282,8 @@ A column guide drawn over the page, as Figma's layout grid. It's for placing thi
 
 With none, it says "Layout not defined." and offers **Add layout** (8 stretched columns, 200 margin, 20 gutter, red at 10%). ⌃G with no layout adds one too.
 
+Uneven columns (a `1fr 2fr auto` row) are drawn at their own widths. The page's own grid always comes first: the active grid (below) only shows on a page without one.
+
 It starts hidden. ⌃G or its eye shows it. It follows the window: resize and it reads the page's grid again. A layout you've changed stays as you set it.
 
 **The row** reads "Columns (8)". The swatch sets the columns' colour. The eye shows or hides it.
@@ -301,7 +303,7 @@ Typing redraws the columns on every keystroke.
 
 **Header buttons:**
 
-- **Use as active grid** (the bookmark): pick **Apply to all pages** or **Just this page**. That layout becomes the one every page, or this page, opens on. It's kept in this browser the moment you pick, not with Save. It also saves the layout as a style.
+- **Use as active grid** (the bookmark): pick **Apply to all pages** or **Just this page**. That layout becomes the one every page, or this page, opens on when the page has no grid of its own (a page with one opens on its own grid, in the active grid's colour and eye). It's kept in this browser the moment you pick, not with Save. It also saves the layout as a style.
 - **Styles** (four circles): opens **Layout guide styles**. **Currently used by site** shows the layout in use (a **+** saves it as a style). **Additional styles** lists the page's own grid ("Page grid · …") and your saved ones. Hover a row to preview it, click to apply it, and use the trash can to delete one. Styles are kept in this browser as soon as they're saved.
 
 **Align items to nearest column**: left, horizontally, and right. Each moves every item on the page, snapping its edge to the nearest column edge (horizontally centres it on the page). A full-width band (a header, a section) stays put and the items inside it are aligned instead. The moves are ordinary `translate` edits, so they are copied and baked.
